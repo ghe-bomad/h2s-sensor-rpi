@@ -22,13 +22,18 @@ Homepage = "https://github.com/ghe-bomad/h2s-sensor-rpi"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
+calibration = ["bronkhorst-propar>=1.3", "EasyMCP2221>=1.7"]
 
 [project.scripts]
 h2s-reader = "h2s_reader.__main__:main"
+h2s-calibrate = "h2s_calibration.__main__:main"
 
 [tool.setuptools]
-packages = ["h2s_reader"]
+packages = ["h2s_reader", "h2s_calibration"]
+
+[tool.setuptools.package-dir]
+h2s_calibration = "calibration/h2s_calibration"
 
 [tool.pytest.ini_options]
-pythonpath = [".", "tests"]
+pythonpath = [".", "tests", "calibration"]
 testpaths = ["tests"]
