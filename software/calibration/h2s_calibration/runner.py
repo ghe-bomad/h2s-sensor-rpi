@@ -7,6 +7,7 @@ new step. Every exit path sets the H2S MFC to 0 first.
 
 from __future__ import annotations
 
+import math
 import signal
 import threading
 from dataclasses import dataclass, field
@@ -145,14 +146,24 @@ class Runner:
     # --- sampling ---------------------------------------------------------------
 
     def _next_tick(self) -> float:
-        """Sleep until the next grid point; returns seconds since the run start."""
-        target = self._t0 + self._tick * self.cfg.interval_s
-        self.clock.sleep(target - self.clock.monotonic())
+        """Sleep until the next grid point; returns seconds since the run start.
+        After a stall (slow device, sleep) the missed grid points are skipped, so
+        t_s stays the real time since the start."""
+        interval = self.cfg.interval_s
+        now = self.clock.monotonic()
+        target = self._t0 + self._tick * interval
+        if now - target > interval:
+            self._tick = math.ceil((now - self._t0) / interval - 1e-9)
+            target = self._t0 + self._tick * interval
+        self.clock.sleep(target - now)
         t = self._tick * self.cfg.interval_s
         self._tick += 1
         return t
 
-    def _sample(self, t: float, step: str, t_step: float, stable: int, strict: bool = True) -> Row:
+    def _sample(self, t: float, step: str, t_step: float, stable: int, strict: bool = True,
+                decide: Callable[[Row], int] | None = None) -> Row:
+        """Read everything and log one row. `decide` may set the stable flag from the
+        row's own reading before it is written."""
         now = self.clock.now()
         h = self._read_mfc(self.h2s, "h2s", strict)
         a = self._read_mfc(self.air, "air", strict)
@@ -178,6 +189,8 @@ class Runner:
         if r is not None:
             row.ppm, row.i_we_ua, row.vout_v = r.ppm, r.i_we_uA, r.vout_v
             row.temp_c, row.r_ntc_ohm, row.saturated = r.temp_c, r.r_ntc_ohm, r.saturated
+        if decide is not None:
+            row.stable = decide(row)
         self.log.write(row)
         self.rows.append(row)
         return row
@@ -192,8 +205,22 @@ class Runner:
             waiter = _Waiter(self.wait_enter, step.prompt)
         ts: list[float] = []
         ys: list[float | None] = []
-        stable_since: float | None = None
+        settle: float | None = None   # first time the reading was stable (diagnostic)
+        done = False                  # stable at or after min_s: the step ends
         start: float | None = None
+
+        def decide(row: Row) -> int:
+            """Stable flag of a span row, from the readings up to and including it.
+            Only counts from min_s on, as the step may only end from then."""
+            nonlocal settle, done
+            ts.append(row.t_step_s)
+            ys.append(row.i_we_ua)
+            ok = is_stable(ts, ys, i_zero)
+            if ok and settle is None:
+                settle = row.t_step_s
+            done = ok and row.t_step_s >= step.min_s
+            return int(done)
+
         while True:
             t = self._next_tick()
             if start is None:
@@ -202,27 +229,21 @@ class Runner:
             if step.mode == "fixed":
                 if t_step >= step.min_s:
                     break
-                stable = int(t_step >= step.min_s - FIXED_STABLE_LAST_S)
+                self._sample(t, step.name, t_step, int(t_step >= step.min_s - FIXED_STABLE_LAST_S))
             elif step.mode == "stable":
-                if t_step >= step.max_s or (stable_since is not None and t_step >= step.min_s):
+                if done or t_step >= step.max_s:
                     break
-                stable = int(stable_since is not None)
+                self._sample(t, step.name, t_step, 0, decide=decide)
             else:
                 if t_step > 0 and waiter.done():   # at least one row per step
                     break
-                stable = 0
-            row = self._sample(t, step.name, t_step, stable)
-            if step.mode == "stable" and stable_since is None:
-                ts.append(t_step)
-                ys.append(row.i_we_ua)
-                if is_stable(ts, ys, i_zero):
-                    stable_since = t_step   # the stable flag is set from the next row on
+                self._sample(t, step.name, t_step, 0)
         self._tick -= 1   # the tick that ended the step is the next step's first
         mine = [r for r in self.rows if r.step == step.name]
         if mine:
             out.step_windows[step.name] = (mine[0].t_s, mine[-1].t_s)
         out.stable[step.name] = step.mode != "wait_enter" and bool(mine) and bool(mine[-1].stable)
-        out.settle_s[step.name] = stable_since
+        out.settle_s[step.name] = settle
 
     def run(self, keep_signals_held: bool = False) -> RunOutcome:
         """Run the plan. With keep_signals_held, Ctrl-C stays ignored after the return

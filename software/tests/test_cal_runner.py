@@ -57,7 +57,7 @@ def test_stable_step_ends_at_min_s_and_marks_stable(tmp_path):
     runner, *_ = rig(tmp_path, steps)
     out = runner.run()
     span = [r for r in out.rows if r.step == "span"]
-    assert span[-1].t_step_s == 118.0
+    assert span[-1].t_step_s == 120.0          # the first row at min_s is stable
     assert out.stable["span"] and span[0].stable == 0 and span[-1].stable == 1
     assert out.settle_s["span"] == 108.0
 
@@ -223,3 +223,41 @@ def test_flush_setpoint_is_retried(tmp_path):
     runner, *_ = rig(tmp_path, FULL, clock, air=air, wait_enter=wait_enter)
     out = runner.run()
     assert any(r.step == "safe_exit" for r in out.rows)
+
+
+# --- deferred minors ------------------------------------------------------------
+
+def test_step_stable_on_its_last_row_is_reported_stable(tmp_path):
+    steps = (Step("zero_5", 0.0, 5.0, "fixed", 10, 10), Step("span", 2.0, 3.0, "stable", 108, 110))
+    runner, *_ = rig(tmp_path, steps)
+    out = runner.run()
+    span = [r for r in out.rows if r.step == "span"]
+    assert span[-1].t_step_s == 108.0 and span[-1].stable == 1
+    assert out.stable["span"]
+
+
+def test_stable_flag_only_from_min_s(tmp_path):
+    steps = (Step("zero_5", 0.0, 5.0, "fixed", 10, 10), Step("span", 2.0, 3.0, "stable", 200, 300))
+    runner, *_ = rig(tmp_path, steps)
+    out = runner.run()
+    span = [r for r in out.rows if r.step == "span"]
+    assert all(r.stable == 0 for r in span if r.t_step_s < 200)
+    assert span[-1].t_step_s == 200.0 and span[-1].stable == 1
+    assert out.settle_s["span"] == 108.0          # first time the reading was stable
+
+
+def test_sampling_catches_up_with_real_time_after_a_stall(tmp_path):
+    clock = FakeClock()
+
+    def current(t):
+        if t == 10.0:
+            clock.sleep(7.0)                     # a read that hangs for 7 s
+        return 5.0
+    steps = (Step("zero_5", 0.0, 5.0, "fixed", 30, 30),)
+    runner, *_ = rig(tmp_path, steps, clock, sensor=FakeSensor(clock, current))
+    out = runner.run()
+    ts = [r.t_s for r in out.rows if r.step == "zero_5"]
+    assert ts[:7] == [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 18.0]
+    for r in out.rows[:10]:
+        real = (int(r.time_utc[14:16]) * 60 + float(r.time_utc[17:23]))
+        assert abs(real - r.t_s) < 0.001
