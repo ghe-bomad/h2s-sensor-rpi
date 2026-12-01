@@ -64,6 +64,18 @@ Every cell has its own zero and sensitivity, so copy [calibration.example.toml](
 
 Unknown keys and invalid values are rejected with a clear message.
 
+## Calibration run (`h2s-calibrate`)
+
+On a Mac with two Bronkhorst FF-A20K mass flow controllers and the board on an MCP2221A USB-I2C adapter, one command runs the whole calibration and writes the cell's calibration file:
+
+```bash
+.venv/bin/pip install -e ".[calibration]"
+h2s-calibrate check my-run.toml     # one reading of each device, no gas
+h2s-calibrate run my-run.toml       # the full run
+```
+
+Start from [calibration/cal.example.toml](calibration/cal.example.toml). The procedure is in [docs/calibration.md](../docs/calibration.md).
+
 ## Python API
 
 ```python

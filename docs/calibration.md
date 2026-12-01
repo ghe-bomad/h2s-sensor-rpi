@@ -14,7 +14,65 @@ Cells differ a lot. The 4-H2S-1000 datasheet gives a sensitivity of 0.09 ± 0.04
 
 Rotten eggs or other home-made H2S give an unknown concentration that changes by the minute, mixed with other sulphur compounds and moisture. That can show at most that the cell responds, and only next to a reference meter. A calibration needs a known concentration.
 
-## Equipment
+## Automated run
+
+The `h2s-calibrate` command runs the whole calibration on a Mac with two Bronkhorst FLEXI-FLOW FF-A20K mass flow controllers (MFCs): one on a certified H2S bottle, one on clean compressed air. It logs a row every 2 s for the whole run, works out the zero and the sensitivity, and writes a new calibration file. Other cells on the same gas line can be calibrated from its log: [calibration-run-data.md](calibration-run-data.md) is the handout for their owners.
+
+### Equipment
+
+- **Test gas:** certified H2S, about 500 ppm, in synthetic air or nitrogen. Enter its concentration and uncertainty from the certificate in the run config.
+- **Zero air:** building compressed air, or synthetic air.
+- **MFCs:** two FF-A20K (0 to 20 ln/min) on +24 V, each on its USB-C service port. Both run as fluid "Air"; at 500 ppm the bottle gas behaves like its balance gas.
+- **H2S board:** on an Adafruit MCP2221A USB-I2C breakout: breakout 5V to CN1 5V, GND to GND, SDA to SDA, SCL to SCL. The board makes its own 3.3 V.
+- **Gas line:** PTFE or FEP tubing; the two MFC outlets meet in a T, then the cell cap(s), then an open T vented to the fume hood, so nothing is pressurised.
+- **Safety:** as for the manual procedure below.
+
+### Install
+
+```bash
+cd software
+python3 -m venv .venv && .venv/bin/pip install -e ".[calibration]"
+```
+
+The Bronkhorst library is the package `bronkhorst-propar`. The package called `propar` on PyPI is something else.
+
+### Run
+
+1. Copy `software/calibration/cal.example.toml`, enter the bottle values and the MFC ports (`ls /dev/tty.usbmodem*`, one MFC plugged in at a time), and the cell's current calibration file if it has one.
+2. `h2s-calibrate check my-run.toml`: both MFCs answer and show fluid Air, and the board gives a reading. No gas flows.
+3. Power the board at least 1 hour before the run (overnight the first time), or keep the `warmup` step.
+4. `h2s-calibrate run my-run.toml`. It prints the plan, the time and the bottle gas it needs, and a checklist, then waits for Enter.
+
+| Step | H2S MFC (ln/min) | Air MFC (ln/min) | Duration |
+|---|---|---|---|
+| `warmup` | 0 | 0.5 | 60 min |
+| `zero_5` | 0 | 5 | 5 min |
+| `zero_0.5` | 0 | 0.5 | 5 min |
+| `span_200` | 2 | 3 | 5 to 15 min, until stable |
+| `span_500` | 0.5 | 0 | 5 to 15 min, until stable |
+| `zero_end` | 0 | 5 | 10 min |
+| `purge_wait` | 0 | 0.5 | until you have closed the bottle valve, moved the H2S MFC inlet to air and pressed Enter |
+| `purge` | 2 (air) | 0 | 5 min |
+
+A span step is stable once the cell current changes by less than 1 % of its signal per minute (or 0.005 µA/min) over the last 2 minutes. The 500 ppm point comes straight from the bottle, so only the certificate limits its accuracy; the 200 ppm point (about ±2 % from the MFCs) checks that the response is linear.
+
+Ctrl-C, an error, or an MFC that stops answering ends the run safely: the H2S MFC goes to 0 first, then air flushes the cap for 1 minute. If the run stopped before the purge, close the bottle valve and purge the H2S MFC by hand.
+
+### Results
+
+Each run gets a folder `runs/<UTC start time>/`:
+
+- `run.csv`: every row of the run (time, step, both MFCs, `conc_ppm` and `conc_unc_ppm` from the measured flows, the board's readings);
+- `summary.txt` and `summary.json`: per step the 60 s averaging window, the averages, whether it was stable and how long it took; then `i0_ua` (from `zero_0.5`), `sensitivity_ua_per_ppm` (from `span_500`), `cal_temp_c`, the 200 ppm check, the flow effect (`zero_5` − `zero_0.5`) and the drift (`zero_end` − `zero_0.5`);
+- `cell-<date>.toml`: the new calibration file. Other keys are copied from the cell's previous file. If a span step was not stable or the 200 ppm check is off by more than 5 %, the file starts with a `# WARNING` line and the command exits with 1. After a stopped run there is no calibration file.
+
+Check the summary, then use the file with `h2s-reader --calibration` or copy its values into your config.
+
+## Manual procedure (fallback)
+
+Without the MFCs, with a fixed-flow regulator.
+
+### Equipment
 
 - **Test gas:** certified H2S in synthetic air or nitrogen, with a fixed-flow regulator (about 0.5 L/min). One concentration in the middle of your range is enough for a span; a second one, for example 50 and 500 ppm, also shows linearity.
 - **Zero air:** synthetic air from a cylinder, or clean outdoor air.
@@ -23,7 +81,7 @@ Rotten eggs or other home-made H2S give an unknown concentration that changes by
 - **For step 5:** a fridge, the lab, and an incubator or drying oven.
 - **Safety:** H2S is toxic (immediately dangerous to life at 100 ppm) and dulls the sense of smell. Work in a fume hood, vent the exhaust outside, wear a personal H2S monitor, and follow your lab's rules for gas cylinders.
 
-## Procedure
+### Procedure
 
 Log while you calibrate; the CSV has the current and the temperature you need:
 

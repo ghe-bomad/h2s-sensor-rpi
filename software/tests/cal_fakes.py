@@ -117,6 +117,15 @@ class FakeMfc:
         self.setpoint = q
         self.setpoints.append(q)
 
+    def select_air(self):
+        pass
+
+    def fluid_name(self):
+        return "Air"
+
+    def close(self):
+        pass
+
     def read(self):
         self.reads += 1
         if self.fail_read_from is not None and self.clock.elapsed >= self.fail_read_from:

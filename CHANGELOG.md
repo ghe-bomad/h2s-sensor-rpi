@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Calibration run:** new `h2s-calibrate` command (extra `calibration`) that runs the zero and span calibration on a Mac with two Bronkhorst FF-A20K MFCs and the board on an MCP2221A USB-I2C adapter. It logs every 2 s, waits for stable readings, purges the H2S MFC, stops safely on errors and writes the new calibration file. Handout for other cells on the same line: `docs/calibration-run-data.md`.
+
 ## 0.2.0 (2026-11-17)
 
 - **Repository restructured:** now `hardware/`, `software/` and `docs/`, licensed CERN-OHL-P-2.0 (hardware) and MIT (software, docs).
