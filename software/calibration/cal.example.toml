@@ -1,0 +1,83 @@
+# Calibration run with two Bronkhorst FF-A20K MFCs. Copy this file, fill in the
+# bottle values from its certificate and the MFC ports, then:
+#   h2s-calibrate check my-run.toml
+#   h2s-calibrate run my-run.toml
+# Flows in ln/min, times in seconds. Relative paths are relative to this file.
+
+[bottle]
+# ppm = 500.0                 # certified H2S concentration (required, from the certificate)
+rel_uncertainty = 0.02        # relative uncertainty from the certificate (0.02 = 2 %)
+balance = "synthetic air"     # balance gas, for the record
+
+[mfc.h2s]                     # MFC on the H2S bottle
+port = "/dev/tty.usbmodem1"   # ls /dev/tty.usbmodem* with one MFC plugged in at a time
+address = 3
+
+[mfc.air]                     # MFC on the building compressed air
+port = "/dev/tty.usbmodem2"
+address = 3
+
+# cell_calibration = "my-cell.toml"   # current calibration of the cell (optional)
+output_dir = "runs"
+interval_s = 2.0
+
+# mode: "fixed" runs min_s; "stable" runs at least min_s, until the cell current
+# is stable, at most max_s; "wait_enter" waits for Enter after showing the prompt.
+
+[[step]]
+name = "warmup"
+h2s_lnpm = 0.0
+air_lnpm = 0.5
+mode = "fixed"
+min_s = 3600
+
+[[step]]
+name = "zero_5"
+h2s_lnpm = 0.0
+air_lnpm = 5.0
+mode = "fixed"
+min_s = 300
+
+[[step]]
+name = "zero_0.5"
+h2s_lnpm = 0.0
+air_lnpm = 0.5
+mode = "fixed"
+min_s = 300
+
+[[step]]
+name = "span_200"
+h2s_lnpm = 2.0
+air_lnpm = 3.0
+mode = "stable"
+min_s = 300
+max_s = 900
+
+[[step]]
+name = "span_500"
+h2s_lnpm = 0.5
+air_lnpm = 0.0
+mode = "stable"
+min_s = 300
+max_s = 900
+
+[[step]]
+name = "zero_end"
+h2s_lnpm = 0.0
+air_lnpm = 5.0
+mode = "fixed"
+min_s = 600
+
+[[step]]
+name = "purge_wait"
+h2s_lnpm = 0.0
+air_lnpm = 0.5
+mode = "wait_enter"
+prompt = "Close the bottle valve, move the H2S MFC inlet to building air, then press Enter."
+
+[[step]]
+name = "purge"
+h2s_lnpm = 2.0
+air_lnpm = 0.0
+mode = "fixed"
+min_s = 300
