@@ -66,3 +66,76 @@ class FakeInstrument:
         if dde_nr == 206:
             self.values[(206, None)] = data
         return True
+
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from h2s_calibration.mfc import MfcError, MfcReading  # noqa: E402
+from h2s_reader.h2s_sensor import Reading  # noqa: E402
+
+
+class FakeClock:
+    START = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+
+    def __init__(self):
+        self.elapsed = 0.0
+
+    def now(self):
+        return self.START + timedelta(seconds=self.elapsed)
+
+    def monotonic(self):
+        return 1000.0 + self.elapsed
+
+    def sleep(self, s):
+        if s > 0:
+            self.elapsed += s
+
+
+class FakeMfc:
+    """Measured flow equals the setpoint, plus `leak` when the setpoint is 0.
+    `fail_read_from`: reads raise MfcError from that clock time on.
+    `fail_set`: set_flow raises MfcError for these setpoints.
+    `interrupt_zero`: the first set_flow(0) raises KeyboardInterrupt this many times."""
+
+    def __init__(self, name, clock, leak=0.0, fail_read_from=None, fail_set=(), interrupt_zero=0):
+        self.name, self.clock = name, clock
+        self.setpoint = 0.0
+        self.setpoints: list[float] = []
+        self.leak = leak
+        self.fail_read_from = fail_read_from
+        self.fail_set = set(fail_set)
+        self.interrupt_zero = interrupt_zero
+        self.reads = 0
+
+    def set_flow(self, q):
+        if q == 0 and self.interrupt_zero > 0:
+            self.interrupt_zero -= 1
+            raise KeyboardInterrupt
+        if q in self.fail_set or (self.fail_read_from is not None
+                                  and self.clock.elapsed >= self.fail_read_from):
+            raise MfcError(f"{self.name} not answering")
+        self.setpoint = q
+        self.setpoints.append(q)
+
+    def read(self):
+        self.reads += 1
+        if self.fail_read_from is not None and self.clock.elapsed >= self.fail_read_from:
+            raise MfcError(f"{self.name} not answering")
+        flow = self.setpoint if self.setpoint else self.leak
+        return MfcReading(self.setpoint, flow, 3.0, 1.02, 22.0)
+
+
+class FakeSensor:
+    """`current(t)` gives the cell current at clock time t; `fail_at` is a set of
+    read numbers (0-based) that raise OSError."""
+
+    def __init__(self, clock, current=lambda t: 5.0, fail_at=()):
+        self.clock, self.current, self.fail_at = clock, current, set(fail_at)
+        self.n = 0
+
+    def read(self, average=1):
+        n, self.n = self.n, self.n + 1
+        if n in self.fail_at:
+            raise OSError("I2C error")
+        i = self.current(self.clock.elapsed)
+        return Reading(ppm=i * 10, i_we_uA=i, vout_v=0.5, temp_c=22.0, r_ntc_ohm=10000.0)
