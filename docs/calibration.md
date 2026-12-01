@@ -51,12 +51,12 @@ The Bronkhorst library is the package `bronkhorst-propar`. The package called `p
 | `span_200` | 2 | 3 | 5 to 15 min, until stable |
 | `span_500` | 0.5 | 0 | 5 to 15 min, until stable |
 | `zero_end` | 0 | 5 | 10 min |
-| `purge_wait` | 0 | 0.5 | until you have closed the bottle valve, moved the H2S MFC inlet to air and pressed Enter |
+| `purge_wait` | 0 | 0.5 | until you have closed the bottle valve, moved the H2S MFC inlet to air and typed `purge` |
 | `purge` | 2 (air) | 0 | 5 min |
 
 A span step is stable once the cell current changes by less than 1 % of its signal per minute (or 0.005 µA/min) over the last 2 minutes. The 500 ppm point comes straight from the bottle, so only the certificate limits its accuracy; the 200 ppm point (about ±2 % from the MFCs) checks that the response is linear.
 
-Ctrl-C, an error, or an MFC that stops answering ends the run safely: the H2S MFC goes to 0 first, then air flushes the cap for 1 minute. If the run stopped before the purge, close the bottle valve and purge the H2S MFC by hand.
+Both MFCs are set to 0 as soon as the command connects. During the run the Mac is kept awake. Ctrl-C, closing the terminal window, an error, or an MFC that stops answering ends the run safely: the H2S MFC goes to 0 first, then air flushes the cap for 1 minute (further Ctrl-C presses are ignored until the files are written). If the H2S MFC was not purged, the command says so: close the bottle valve and purge it by hand. Keys typed before a prompt are discarded, so a stray Enter cannot start the purge.
 
 ### Results
 

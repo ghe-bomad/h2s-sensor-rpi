@@ -99,3 +99,10 @@ def test_calibrate_check_fails_and_missing_steps():
     assert cal.check_sensitivity is None and not cal.check_passed
     with pytest.raises(ValueError, match="span_500"):
         calibrate({"zero_0.5": r["zero_0.5"]})
+
+
+def test_calibrate_refuses_a_non_positive_sensitivity():
+    for span_i in (0.06, 0.01):
+        r = {"zero_0.5": res("zero_0.5", 0.06), "span_500": res("span_500", span_i, 500.0)}
+        with pytest.raises(ValueError, match="polarity"):
+            calibrate(r)

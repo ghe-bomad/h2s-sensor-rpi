@@ -22,7 +22,8 @@ output_dir = "runs"
 interval_s = 2.0
 
 # mode: "fixed" runs min_s; "stable" runs at least min_s, until the cell current
-# is stable, at most max_s; "wait_enter" waits for Enter after showing the prompt.
+# is stable, at most max_s; "wait_enter" shows the prompt and waits until you type
+# "purge". A step with H2S flow and no air after it counts as the purge.
 
 [[step]]
 name = "warmup"
@@ -73,7 +74,7 @@ name = "purge_wait"
 h2s_lnpm = 0.0
 air_lnpm = 0.5
 mode = "wait_enter"
-prompt = "Close the bottle valve, move the H2S MFC inlet to building air, then press Enter."
+prompt = "Close the bottle valve and move the H2S MFC inlet to building air."
 
 [[step]]
 name = "purge"

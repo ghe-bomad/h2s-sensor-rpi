@@ -86,3 +86,19 @@ def test_summary_lists_windows_in_utc(tmp_path):
     line = next(l for l in text.splitlines() if l.startswith("zero_0.5"))
     assert "2026-12-01T10:03:" in line and "Z" in line
     assert "check" in text.lower()
+
+
+def test_dead_cell_writes_summaries_but_no_cell_file(tmp_path):
+    levels = [(n, 0.06, c) for n, _, c in LEVELS]
+    out = RunOutcome(True, None, rows_for(levels), stable={n: True for n, _, _ in LEVELS})
+    assert write_outputs(tmp_path, CFG, out, Calibration()) == 1
+    assert not list(tmp_path.glob("cell-*.toml"))
+    assert "polarity" in (tmp_path / "summary.txt").read_text()
+
+
+def test_fixed_steps_show_no_settle_time(tmp_path):
+    out = good_outcome()
+    out.settle_s = {"span_200": 120.0, "span_500": 150.0}
+    write_outputs(tmp_path, CFG, out, Calibration())
+    lines = {l.split()[0]: l for l in (tmp_path / "summary.txt").read_text().splitlines() if l[:4] in ("zero", "span")}
+    assert lines["zero_5"].rstrip().endswith("-") and lines["span_500"].rstrip().endswith("150 s")

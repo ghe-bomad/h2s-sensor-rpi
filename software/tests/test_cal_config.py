@@ -72,3 +72,10 @@ def test_lists_every_problem():
     with pytest.raises(ConfigError) as exc:
         parse_config(raw, EXAMPLE.parent)
     assert "bottle.ppm" in str(exc.value) and "interval_s" in str(exc.value)
+
+
+def test_rejects_the_same_port_and_address_for_both_mfcs():
+    raw = example_raw()
+    raw["mfc"]["air"] = dict(raw["mfc"]["h2s"])
+    with pytest.raises(ConfigError, match="same"):
+        parse_config(raw, EXAMPLE.parent)

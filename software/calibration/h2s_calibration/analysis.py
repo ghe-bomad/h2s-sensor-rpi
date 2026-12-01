@@ -147,6 +147,9 @@ def calibrate(results: dict[str, StepResult]) -> CalResult:
         if r is None or r.mean_i_ua is None or (label == "span_500" and not r.mean_conc_ppm):
             raise ValueError(f"step {label} is missing or has no data")
     sens = (span.mean_i_ua - zero.mean_i_ua) / span.mean_conc_ppm
+    if sens <= 0:
+        raise ValueError("the sensitivity is not positive (span_500 current not above zero_0.5): "
+                         "check the polarity in the cell calibration and the cell itself")
     span200, zero5 = results.get("span_200"), results.get("zero_5")
     check = dev = None
     passed = False

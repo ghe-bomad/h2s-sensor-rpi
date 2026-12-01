@@ -93,6 +93,9 @@ def parse_config(raw: dict, base_dir: Path) -> RunConfig:
             addr = 3
         ports[which] = (port, addr)
 
+    if ports["h2s"] == ports["air"] and ports["h2s"][0]:
+        problems.append("mfc.h2s and mfc.air use the same port and address: they must be two instruments")
+
     cell = raw.get("cell_calibration")
     if cell is not None and (not isinstance(cell, str) or not cell.strip()):
         problems.append(f"cell_calibration must be a file name, got {cell!r}")

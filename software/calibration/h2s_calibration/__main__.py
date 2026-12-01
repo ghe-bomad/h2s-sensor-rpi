@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -24,6 +26,46 @@ CHECKLIST = [
     "the students' loggers are running",
     "this Mac uses automatic (network) time",
 ]
+
+
+PURGE_WORD = "purge"
+
+
+def flush_typeahead() -> None:
+    """Drop keys typed earlier, so a stray Enter cannot answer the next prompt."""
+    try:
+        if sys.stdin.isatty():
+            import termios
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    except Exception:
+        pass
+
+
+def ask(input_fn, prompt: str) -> str:
+    flush_typeahead()
+    return input_fn(prompt)
+
+
+def ask_word(input_fn, prompt: str, word: str = PURGE_WORD) -> None:
+    """Wait until the operator types the word (the step's prompt was already shown)."""
+    while ask(input_fn, f'Type "{word}" and press Enter: ').strip().lower() != word:
+        pass
+
+
+def keep_awake():
+    """Stop macOS from sleeping while this process runs (the MFCs keep their
+    setpoints while the Mac sleeps)."""
+    if shutil.which("caffeinate") is None:
+        return None
+    try:
+        return subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+    except OSError:
+        return None
+
+
+def zero_both(h2s, air) -> None:
+    h2s.set_flow(0.0)
+    air.set_flow(0.0)
 
 
 class SystemClock:
@@ -87,6 +129,7 @@ def _load(path: Path) -> tuple[RunConfig, Calibration]:
 
 def cmd_check(cfg, cal, hardware) -> int:
     h2s, air, sensor = hardware(cfg, cal)
+    zero_both(h2s, air)
     for name, mfc in (("H2S MFC", h2s), ("air MFC", air)):
         mfc.select_air()
         r = mfc.read()
@@ -99,36 +142,52 @@ def cmd_check(cfg, cal, hardware) -> int:
 
 def cmd_run(cfg_path: Path, cfg, cal, hardware, clock, input_fn) -> int:
     h2s, air, sensor = hardware(cfg, cal)
-    h2s.select_air()
-    air.select_air()
-    print_plan(cfg)
-    print("\nBefore starting, check that:")
-    for item in CHECKLIST:
-        print(f"  - {item}")
+    runner = None
     try:
-        input_fn("Press Enter to start (Ctrl-C to cancel): ")
-    except (KeyboardInterrupt, EOFError):
-        print("\nCancelled, nothing was started.")
-        return 1
-    start = clock.now()
-    run_dir = cfg.output_dir / start.strftime("%Y%m%dT%H%M%SZ")
-    run_dir.mkdir(parents=True, exist_ok=False)
-    shutil.copy(cfg_path, run_dir / "cal.toml")
-    log = RunLog(run_dir / "run.csv")
-    print(f"Logging to {run_dir / 'run.csv'}")
-    try:
-        outcome = Runner(cfg, h2s, air, sensor, clock, log, wait_enter=input_fn, say=print).run()
+        zero_both(h2s, air)
+        h2s.select_air()
+        air.select_air()
+        print_plan(cfg)
+        print("\nBefore starting, check that:")
+        for item in CHECKLIST:
+            print(f"  - {item}")
+        try:
+            ask(input_fn, "Press Enter to start (Ctrl-C to cancel): ")
+        except (KeyboardInterrupt, EOFError):
+            print("\nCancelled, nothing was started.")
+            return 1
+        start = clock.now()
+        run_dir = cfg.output_dir / start.strftime("%Y%m%dT%H%M%SZ")
+        run_dir.mkdir(parents=True, exist_ok=False)
+        shutil.copy(cfg_path, run_dir / "cal.toml")
+        log = RunLog(run_dir / "run.csv")
+        print(f"Logging to {run_dir / 'run.csv'}")
+        keep_awake()
+        runner = Runner(cfg, h2s, air, sensor, clock, log,
+                        wait_enter=lambda prompt: ask_word(input_fn, prompt), say=print)
+        try:
+            outcome = runner.run(keep_signals_held=True)
+        finally:
+            log.close()
+        code = write_outputs(run_dir, cfg, outcome, cal)
+        print((run_dir / "summary.txt").read_text(encoding="utf-8"))
+        print(f"Files in {run_dir}")
+        return code
     finally:
-        log.close()
+        if runner is None:   # the runner's safe exit did not run: make sure no H2S flows
+            for _ in range(3):
+                try:
+                    h2s.set_flow(0.0)
+                    break
+                except BaseException:
+                    continue
+        else:
+            runner.release_signals()
         for mfc in (h2s, air):
             try:
                 mfc.close()
             except Exception:
                 pass
-    code = write_outputs(run_dir, cfg, outcome, cal)
-    print((run_dir / "summary.txt").read_text(encoding="utf-8"))
-    print(f"Files in {run_dir}")
-    return code
 
 
 def main(argv=None, hardware=None, clock=None, input_fn=input) -> int:

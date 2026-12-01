@@ -67,7 +67,8 @@ def write_outputs(run_dir: Path, cfg: RunConfig, outcome: RunOutcome, base_cal: 
     for name in names:
         res = step_result(outcome.rows, name)
         if res is not None:
-            results[name] = replace(res, stable=outcome.stable.get(name, res.stable))
+            results[name] = replace(res, stable=outcome.stable.get(name, res.stable),
+                                    settle_s=outcome.settle_s.get(name))
     warnings: list[str] = []
     cal: CalResult | None = None
     problem: str | None = None

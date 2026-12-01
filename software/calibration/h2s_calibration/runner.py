@@ -7,6 +7,7 @@ new step. Every exit path sets the H2S MFC to 0 first.
 
 from __future__ import annotations
 
+import signal
 import threading
 from dataclasses import dataclass, field
 from typing import Callable, Protocol
@@ -22,7 +23,44 @@ FIXED_STABLE_LAST_S = 60.0
 SAFE_FLUSH_LNPM = 5.0
 SAFE_FLUSH_S = 60.0
 LEAK_CHECK_AFTER_S = 5.0
+ZERO_RETRY_S = 0.2
 MANUAL_PURGE = "Close the bottle valve, then purge the H2S MFC by hand."
+STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n))
+
+
+def _raise_interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+class _Signals:
+    """During the run, SIGTERM and SIGHUP (closing the terminal) act like Ctrl-C, so
+    they take the safe exit. During the safe exit, Ctrl-C and both are only counted."""
+
+    def __init__(self):
+        self.saved: dict = {}
+        self.ignored = 0
+
+    def _set(self, sig, handler) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            return
+        self.saved.setdefault(sig, signal.getsignal(sig))
+        signal.signal(sig, handler)
+
+    def stop_like_ctrl_c(self) -> None:
+        for sig in STOP_SIGNALS:
+            self._set(sig, _raise_interrupt)
+
+    def hold(self) -> None:
+        for sig in (signal.SIGINT, *STOP_SIGNALS):
+            self._set(sig, self._count)
+
+    def _count(self, signum, frame) -> None:
+        self.ignored += 1
+
+    def restore(self) -> None:
+        for sig, handler in self.saved.items():
+            signal.signal(sig, handler)
+        self.saved.clear()
 
 
 class Clock(Protocol):
@@ -77,6 +115,9 @@ class Runner:
         self.sp_air = 0.0
         self._t0 = 0.0
         self._tick = 0
+        self.bottle_off = False   # a wait step passed: the H2S MFC inlet is on air now
+        self.purged = False       # an air purge through the H2S MFC completed
+        self.signals = _Signals()
 
     # --- hardware ---------------------------------------------------------------
 
@@ -119,8 +160,12 @@ class Runner:
             r = self.sensor.read(average=SENSOR_AVERAGE)
         except Exception:
             r = None
-        c, u = concentration(self.cfg.bottle_ppm, self.cfg.bottle_rel_unc, self.sp_h2s,
-                             self.sp_air, h.flow_lnpm if h else None, a.flow_lnpm if a else None)
+        if self.bottle_off:
+            c, u = 0.0, None
+        else:
+            c, u = concentration(self.cfg.bottle_ppm, self.cfg.bottle_rel_unc, self.sp_h2s,
+                                 self.sp_air, h.flow_lnpm if h else None,
+                                 a.flow_lnpm if a else None)
         row = Row(time_utc=format_time(now), t_s=t, step=step, t_step_s=t_step, stable=stable,
                   conc_ppm=c, conc_unc_ppm=u)
         for prefix, m in (("h2s", h), ("air", a)):
@@ -179,46 +224,63 @@ class Runner:
         out.stable[step.name] = step.mode != "wait_enter" and bool(mine) and bool(mine[-1].stable)
         out.settle_s[step.name] = stable_since
 
-    def run(self) -> RunOutcome:
+    def run(self, keep_signals_held: bool = False) -> RunOutcome:
+        """Run the plan. With keep_signals_held, Ctrl-C stays ignored after the return
+        until release_signals() (the caller still has files to write)."""
         out = RunOutcome(completed=False, aborted_reason=None, rows=self.rows)
         self._t0 = self.clock.monotonic()
-        i_zero: float | None = None
-        purge_started = False
+        self.signals.stop_like_ctrl_c()
         try:
-            for step in self.cfg.steps:
-                if step.name == "purge":
-                    purge_started = True
-                self._run_step(step, i_zero, out)
-                if step.name.startswith("zero"):
-                    res = step_result(self.rows, step.name)
-                    if res is not None and res.mean_i_ua is not None:
-                        i_zero = res.mean_i_ua
-            out.completed = True
-        except KeyboardInterrupt:
-            out.aborted_reason = "interrupted"
-        except RunAborted as exc:
-            out.aborted_reason = str(exc)
-        except Exception as exc:
-            out.aborted_reason = f"error: {exc}"
-        out.h2s_zero_failed = self._safe_exit(out.completed)
-        if not out.completed:
-            self.say(f"Run stopped: {out.aborted_reason}.")
-            if not purge_started:
+            try:
+                self._run_steps(out)
+                out.completed = True
+            except KeyboardInterrupt:
+                out.aborted_reason = "interrupted"
+            except RunAborted as exc:
+                out.aborted_reason = str(exc)
+            except Exception as exc:
+                out.aborted_reason = f"error: {exc}"
+        except KeyboardInterrupt:   # pressed again inside one of the handlers above
+            out.aborted_reason = out.aborted_reason or "interrupted"
+        finally:
+            self.signals.hold()
+            out.h2s_zero_failed = self._safe_exit()
+            if not out.completed:
+                self.say(f"Run stopped: {out.aborted_reason}.")
+            if not self.purged:
                 self.say(MANUAL_PURGE)
+            if not keep_signals_held:
+                self.signals.restore()
         return out
+
+    def release_signals(self) -> None:
+        self.signals.restore()
+
+    def _run_steps(self, out: RunOutcome) -> None:
+        i_zero: float | None = None
+        for step in self.cfg.steps:
+            self._run_step(step, i_zero, out)
+            if step.mode == "wait_enter":
+                self.bottle_off = True
+            elif self.bottle_off and step.h2s_lnpm > 0 and step.air_lnpm == 0:
+                self.purged = True
+            if step.name.startswith("zero"):
+                res = step_result(self.rows, step.name)
+                if res is not None and res.mean_i_ua is not None:
+                    i_zero = res.mean_i_ua
 
     # --- safe exit ------------------------------------------------------------------
 
     def _zero_h2s(self) -> bool:
         """H2S setpoint 0, retried; a Ctrl-C here does not stop it."""
-        for _ in range(MFC_TRIES + 2):
+        for attempt in range(MFC_TRIES + 2):
+            if attempt:
+                self.clock.sleep(ZERO_RETRY_S)
             try:
                 self.h2s.set_flow(0.0)
                 self.sp_h2s = 0.0
                 return True
-            except KeyboardInterrupt:
-                continue
-            except Exception:
+            except BaseException:
                 continue
         return False
 
@@ -229,12 +291,19 @@ class Runner:
             self.say(f"The H2S MFC still reads {flow:.3f} ln/min at setpoint 0: "
                      "close the bottle valve.")
 
-    def _safe_exit(self, completed: bool) -> bool:
+    def _safe_exit(self) -> bool:
+        """H2S to 0 first; unless the H2S MFC was purged, flush the cap with air."""
         zero_ok = self._zero_h2s()
         checked = False
-        if not completed:
+        if not self.purged:
             try:
-                self.air.set_flow(SAFE_FLUSH_LNPM)
+                for attempt in range(MFC_TRIES):
+                    try:
+                        self.air.set_flow(SAFE_FLUSH_LNPM)
+                        break
+                    except MfcError:
+                        if attempt == MFC_TRIES - 1:
+                            raise
                 self.sp_air = SAFE_FLUSH_LNPM
                 start = None
                 while True:

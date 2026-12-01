@@ -97,7 +97,8 @@ class FakeMfc:
     `fail_set`: set_flow raises MfcError for these setpoints.
     `interrupt_zero`: the first set_flow(0) raises KeyboardInterrupt this many times."""
 
-    def __init__(self, name, clock, leak=0.0, fail_read_from=None, fail_set=(), interrupt_zero=0):
+    def __init__(self, name, clock, leak=0.0, fail_read_from=None, fail_set=(), interrupt_zero=0,
+                 fail_next_sets=0, on_set=None):
         self.name, self.clock = name, clock
         self.setpoint = 0.0
         self.setpoints: list[float] = []
@@ -106,8 +107,15 @@ class FakeMfc:
         self.fail_set = set(fail_set)
         self.interrupt_zero = interrupt_zero
         self.reads = 0
+        self.fail_next_sets = fail_next_sets
+        self.on_set = on_set
 
     def set_flow(self, q):
+        if self.on_set:
+            self.on_set(q)
+        if self.fail_next_sets > 0:
+            self.fail_next_sets -= 1
+            raise MfcError(f"{self.name} timeout")
         if q == 0 and self.interrupt_zero > 0:
             self.interrupt_zero -= 1
             raise KeyboardInterrupt

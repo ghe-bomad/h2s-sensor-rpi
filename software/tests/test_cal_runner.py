@@ -76,7 +76,7 @@ def test_fixed_steps_are_stable_in_their_last_60_s(tmp_path):
     steps = (Step("zero_5", 0.0, 5.0, "fixed", 120, 120),)
     runner, *_ = rig(tmp_path, steps)
     out = runner.run()
-    assert [r.stable for r in out.rows] == [0] * 30 + [1] * 30
+    assert [r.stable for r in out.rows if r.step == "zero_5"] == [0] * 30 + [1] * 30
     assert out.stable["zero_5"] and out.settle_s["zero_5"] is None
 
 
@@ -140,4 +140,86 @@ def test_concentration_column_follows_setpoint_rules(tmp_path):
     steps = (Step("span_500", 0.5, 0.0, "fixed", 10, 10),)
     runner, *_ = rig(tmp_path, steps, clock, h2s=FakeMfc("h2s", clock), air=FakeMfc("air", clock, leak=0.012))
     out = runner.run()
-    assert all(r.conc_ppm == 500.0 and r.conc_unc_ppm == pytest.approx(5.0) for r in out.rows)
+    span = [r for r in out.rows if r.step == "span_500"]
+    assert all(r.conc_ppm == 500.0 and r.conc_unc_ppm == pytest.approx(5.0) for r in span)
+
+
+# --- final review fixes -------------------------------------------------------
+
+import os
+import signal
+
+FULL = (Step("zero_0.5", 0.0, 0.5, "fixed", 10, 10),
+        Step("span_500", 0.5, 0.0, "fixed", 10, 10),
+        Step("purge_wait", 0.0, 0.5, "wait_enter", 0, 0, "swap"),
+        Step("purge", 2.0, 0.0, "fixed", 10, 10))
+
+
+def test_sigterm_takes_the_safe_exit(tmp_path):
+    clock = FakeClock()
+    h2s = FakeMfc("h2s", clock)
+
+    def current(t):
+        if t >= 14 and not getattr(current, "sent", False):
+            current.sent = True
+            os.kill(os.getpid(), signal.SIGTERM)
+        return 5.0
+    runner, _, air, said, _ = rig(tmp_path, FULL, clock, sensor=FakeSensor(clock, current), h2s=h2s)
+    before = signal.getsignal(signal.SIGTERM)
+    out = runner.run()
+    assert not out.completed and h2s.setpoint == 0.0 and air.setpoints[-1] == 0.0
+    assert signal.getsignal(signal.SIGTERM) is before       # handlers restored
+
+
+def test_ctrl_c_during_safe_exit_is_ignored(tmp_path):
+    clock = FakeClock()
+    sent = []
+
+    def on_set(q):
+        if q == 0 and not sent:
+            sent.append(1)
+            os.kill(os.getpid(), signal.SIGINT)   # a second Ctrl-C while zeroing
+    h2s = FakeMfc("h2s", clock, on_set=on_set)
+
+    def wait_enter(prompt):
+        raise KeyboardInterrupt
+    runner, *_ = rig(tmp_path, FULL, clock, h2s=h2s, wait_enter=wait_enter)
+    out = runner.run()
+    assert h2s.setpoint == 0.0 and not out.h2s_zero_failed
+    assert any(r.step == "safe_exit" for r in out.rows)
+
+
+def test_plan_without_purge_flushes_and_asks_for_manual_purge(tmp_path):
+    clock = FakeClock()
+    runner, h2s, air, said, _ = rig(tmp_path, FULL[:2], clock)
+    out = runner.run()
+    assert out.completed
+    assert any(r.step == "safe_exit" for r in out.rows)
+    assert any("purge the H2S MFC by hand" in s for s in said)
+
+
+def test_full_plan_with_purge_needs_no_manual_purge(tmp_path):
+    runner, h2s, air, said, _ = rig(tmp_path, FULL)
+    out = runner.run()
+    assert out.completed and not any("by hand" in s for s in said)
+    assert not any(r.step == "safe_exit" for r in out.rows)
+
+
+def test_concentration_is_zero_after_the_bottle_is_disconnected(tmp_path):
+    runner, *_ = rig(tmp_path, FULL)
+    out = runner.run()
+    purge = [r for r in out.rows if r.step == "purge"]
+    assert purge and all(r.conc_ppm == 0.0 and r.conc_unc_ppm is None for r in purge)
+    assert all(r.conc_ppm == 500.0 for r in out.rows if r.step == "span_500")
+
+
+def test_flush_setpoint_is_retried(tmp_path):
+    clock = FakeClock()
+    air = FakeMfc("air", clock)
+
+    def wait_enter(prompt):
+        air.fail_next_sets = 1           # the flush set_flow(5) times out once
+        raise KeyboardInterrupt
+    runner, *_ = rig(tmp_path, FULL, clock, air=air, wait_enter=wait_enter)
+    out = runner.run()
+    assert any(r.step == "safe_exit" for r in out.rows)
