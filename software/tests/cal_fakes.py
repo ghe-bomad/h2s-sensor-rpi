@@ -36,3 +36,33 @@ class FakeMcp:
         self.reads.append((addr, size, kind))
         value = self.regs.get((addr, self._reg.get(addr)), [0] * size)
         return bytes(list(value)[:size])
+
+
+class FakeInstrument:
+    """Stands in for propar.instrument. `values` maps (dde, channel) to what
+    readParameter returns; `fluids` lists the fluid names by index (DDE 24 selects,
+    DDE 25 reads the name). With `fail`, every call raises."""
+
+    def __init__(self, values=None, fluids=("Air",), fail=False):
+        self.values = dict(values or {})
+        self.fluids = list(fluids)
+        self.fail = fail
+        self.written: list[tuple[int, object]] = []
+        self.fluid_index = 0
+
+    def readParameter(self, dde_nr, channel=None):
+        if self.fail:
+            raise RuntimeError("no answer")
+        if dde_nr == 25:
+            return self.fluids[self.fluid_index] if self.fluid_index < len(self.fluids) else None
+        return self.values.get((dde_nr, channel))
+
+    def writeParameter(self, dde_nr, data, channel=None):
+        if self.fail:
+            raise RuntimeError("no answer")
+        self.written.append((dde_nr, data))
+        if dde_nr == 24:
+            self.fluid_index = data
+        if dde_nr == 206:
+            self.values[(206, None)] = data
+        return True
