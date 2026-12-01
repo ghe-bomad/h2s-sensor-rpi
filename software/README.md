@@ -74,7 +74,7 @@ h2s-calibrate check my-run.toml     # one reading of each device, no gas
 h2s-calibrate run my-run.toml       # the full run
 ```
 
-Start from [calibration/cal.example.toml](calibration/cal.example.toml). The procedure is in [docs/calibration.md](../docs/calibration.md).
+Start from [calibration/cal.example.toml](calibration/cal.example.toml). Everything about the run (hardware, plan, safety, results) is in [calibration/README.md](calibration/README.md).
 
 ## Python API
 

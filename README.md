@@ -12,6 +12,7 @@ An open hardware board that measures hydrogen sulphide (H2S) from 0 to 1000 ppm,
 - **Temperature compensation:** an NTC thermistor sits under the cell and feeds the datasheet's temperature curves, or your own.
 - **Wiring:** four wires to the Pi (5 V, GND, SDA, SCL) on a screw terminal.
 - **Software:** a Python package (`h2s-reader`) with calibration files, CSV logging and averaging. Its tests run without hardware.
+- **Calibration tool:** `h2s-calibrate` runs the zero and span calibration from a Mac with two Bronkhorst mass flow controllers and an MCP2221A USB-I2C adapter, logs the whole run and writes the cell's calibration file ([software/calibration/README.md](software/calibration/README.md)).
 
 | | |
 |---|---|
@@ -44,7 +45,7 @@ An open hardware board that measures hydrogen sulphide (H2S) from 0 to 1000 ppm,
    ```
 
 4. **Bring the board up** as described in [docs/bring-up.md](docs/bring-up.md).
-5. **Calibrate the cell** with certified test gas ([docs/calibration.md](docs/calibration.md)). Until then readings can be up to ±44 % off, because cells differ that much.
+5. **Calibrate the cell** with certified test gas ([docs/calibration.md](docs/calibration.md)), automated with `h2s-calibrate` if you have two mass flow controllers ([software/calibration/README.md](software/calibration/README.md)). Until then readings can be up to ±44 % off, because cells differ that much.
 
 ## Documentation
 
@@ -55,6 +56,8 @@ An open hardware board that measures hydrogen sulphide (H2S) from 0 to 1000 ppm,
 | [docs/how-it-works.md](docs/how-it-works.md) | signal chain, range and resolution, temperature compensation |
 | [docs/bring-up.md](docs/bring-up.md) | first power-up and checks, notes for use in biogas |
 | [docs/calibration.md](docs/calibration.md) | zero, span and temperature calibration |
+| [software/calibration/README.md](software/calibration/README.md) | automated calibration run with two mass flow controllers (`h2s-calibrate`) |
+| [docs/calibration-run-data.md](docs/calibration-run-data.md) | handout for calibrating other cells from the same run |
 | [CHANGELOG.md](CHANGELOG.md) | changes per version |
 
 ## Repository layout
@@ -69,7 +72,8 @@ hardware/
   check.sh          ERC, DRC and exports with kicad-cli
 software/
   h2s_reader/       Python package
-  tests/            pytest suite (simulated I2C bus)
+  calibration/      h2s-calibrate: automated calibration run with two MFCs
+  tests/            pytest suite (simulated I2C bus and MFCs)
   calibration.example.toml
 docs/               how it works, bring-up, calibration
 ```
