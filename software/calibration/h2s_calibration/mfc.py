@@ -1,6 +1,6 @@
 """Bronkhorst FLEXI-FLOW (FF-A20K) driver over the propar protocol (USB-C service port).
 
-Based on software/calibration/flexi_flow.py. Flows are in ln/min (0 degC, 1 atm).
+Flows are in ln/min (0 degC, 1 atm).
 """
 
 from __future__ import annotations
