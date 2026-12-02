@@ -23,7 +23,7 @@ An open hardware board that measures hydrogen sulphide (H2S) from 0 to 1000 ppm,
 
 ## Quick start
 
-1. **Build or order the board** with the files in [`hardware/`](hardware/README.md), and plug the 4-H2S-1000 cell into its sockets.
+1. **Build or order the board** with the files in [`hardware/`](hardware/README.md), press in the three cell sockets ([Mouser 575-0435015150327](https://www.mouser.ch/en/ProductDetail/575-0435015150327)), and plug the 4-H2S-1000 cell into them.
 2. **Wire it to the Pi:**
 
    | Board (CN1) | Raspberry Pi header |

@@ -61,7 +61,7 @@ The board can be assembled by JLCPCB with the files in [production/](production/
 Not in the BOM:
 
 - **Cell:** Euro-Gas 4-H2S-1000, part number 2112B0113400. Datasheet in [datasheets/4-H2S-1000.pdf](datasheets/4-H2S-1000.pdf), shop link in [datasheets/sensor_url.txt](datasheets/sensor_url.txt).
-- **Sockets for the cell's three pins:** pins are 1.5 mm in diameter; the board holes are 2.6 mm, sized for press-fit pin receptacles. The datasheet advises against soldering the cell or gluing it, because that voids the warranty and can damage it.
+- **Sockets for the cell's three pins:** 3 per board, Mill-Max pin receptacles with 10 µin gold over nickel ([Mouser 575-0435015150327](https://www.mouser.ch/en/ProductDetail/575-0435015150327)). The cell's pins are 1.5 mm in diameter; the board holes are 2.6 mm, sized for these press-fit receptacles. The datasheet advises against soldering the cell or gluing it, because that voids the warranty and can damage it.
 - **H5 header:** optional, only if you use AIN3.
 
 ## Ordering and assembly
